@@ -9,6 +9,11 @@ services:
         chown -R 65532:65532 /app/.octopus
     volumes:
       - task-results:/app/.octopus
+    deploy:
+      resources:
+        limits:
+          memory: 32M
+          cpus: "0.1"
     restart: "no"
 
   octopus-service:
@@ -79,11 +84,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: "0.5"
-        reservations:
-          memory: 256M
+          memory: 192M
           cpus: "0.25"
+        reservations:
+          memory: 64M
+          cpus: "0.1"
 
     restart: unless-stopped
 
@@ -129,11 +134,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
-          cpus: "0.25"
-        reservations:
-          memory: 32M
+          memory: 64M
           cpus: "0.1"
+        reservations:
+          memory: 16M
+          cpus: "0.05"
     networks:
       - octopus-network
 
@@ -161,11 +166,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: "1"
-        reservations:
-          memory: 256M
+          memory: 384M
           cpus: "0.5"
+        reservations:
+          memory: 128M
+          cpus: "0.2"
 
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:1200/healthz"]
@@ -182,7 +187,7 @@ services:
     command:
       - redis-server
       - --maxmemory
-      - 192mb
+      - 64mb
       - --maxmemory-policy
       - allkeys-lru
     restart: always
@@ -197,11 +202,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: "0.5"
+          memory: 96M
+          cpus: "0.2"
         reservations:
-          memory: 64M
-          cpus: "0.25"
+          memory: 24M
+          cpus: "0.05"
     networks:
       - octopus-network
 
@@ -221,11 +226,11 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: "0.5"
+          memory: 128M
+          cpus: "0.2"
         reservations:
-          memory: 64M
-          cpus: "0.25"
+          memory: 48M
+          cpus: "0.05"
     volumes:
       - ./vector.toml:/etc/vector/vector.toml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
