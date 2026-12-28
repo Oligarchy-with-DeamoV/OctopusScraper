@@ -261,6 +261,7 @@ func buildSyncService(
 		return nil, fmt.Errorf("register Notion exporter target: %w", err)
 	}
 	service, err := exporter.NewManager(exporter.Options{
+		Logger:      logger,
 		BatchSize:   serviceConfig.Notion.BatchSize,
 		Interval:    serviceConfig.Notion.Interval,
 		Lease:       serviceConfig.Notion.Lease,

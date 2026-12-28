@@ -1,8 +1,11 @@
 package exporter
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -49,7 +52,8 @@ type fakeQueue struct {
 	renewErr         error
 	completeResult   bool
 	completeErr      error
-	failResult       bool
+	failStatus       string
+	failAttempts     int
 	failErr          error
 	claimCalls       int
 	completeCalls    []string
@@ -109,17 +113,11 @@ func (q *fakeQueue) Complete(_ context.Context, exporterID, contentID, _ string)
 	return true, nil
 }
 
-func (q *fakeQueue) Fail(_ context.Context, exporterID, contentID, _, _ string, _ int) (bool, error) {
+func (q *fakeQueue) Fail(_ context.Context, exporterID, contentID, _, _ string, _ int) (string, int, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.failCalls = append(q.failCalls, exporterID+":"+contentID)
-	if q.failErr != nil {
-		return false, q.failErr
-	}
-	if !q.failResult {
-		return false, nil
-	}
-	return true, nil
+	return q.failStatus, q.failAttempts, q.failErr
 }
 
 func TestNewManagerValidatesTargets(t *testing.T) {
@@ -153,7 +151,7 @@ func TestManagerRunOnceAggregatesIndependentTargets(t *testing.T) {
 			"future": {{{ContentID: "two"}}},
 		},
 		completeResult: true,
-		failResult:     true,
+		failStatus:     StatusRetry,
 	}
 	notion := &fakeTarget{id: "notion"}
 	future := &fakeTarget{id: "future", err: errors.New("future failed")}
@@ -174,6 +172,38 @@ func TestManagerRunOnceAggregatesIndependentTargets(t *testing.T) {
 	targets := result["targets"].(map[string]any)
 	if targets["notion"].(map[string]any)["synced_count"] != 1 {
 		t.Fatalf("target results = %#v", targets)
+	}
+}
+
+func TestDeliveryAlertOnlyOnPersistedFinalFailure(t *testing.T) {
+	var logs bytes.Buffer
+	queue := &fakeQueue{completeResult: true}
+	target := &fakeTarget{id: "notion"}
+	manager, err := NewManager(Options{Logger: slog.New(slog.NewTextHandler(&logs, nil)), MaxAttempts: 2}, queue, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	temporary := errors.New("notion API 503")
+	for _, step := range []struct {
+		id, status string
+		attempts   int
+		err        error
+	}{
+		{"recovered", StatusRetry, 1, temporary},
+		{"recovered", "", 0, nil},
+		{"lost", "", 0, temporary},
+		{"exhausted", StatusRetry, 1, temporary},
+		{"exhausted", StatusFailed, 2, temporary},
+	} {
+		queue.claims = map[string][][]content.Content{"notion": {{{ContentID: step.id}}}}
+		queue.failStatus, queue.failAttempts, target.err = step.status, step.attempts, step.err
+		if _, err := manager.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Count(logs.String(), "level=ERROR") != 1 ||
+		!strings.Contains(logs.String(), `level=ERROR msg="Export delivery failed" exporter_id=notion content_id=exhausted attempts=2`) {
+		t.Fatalf("unexpected delivery alerts:\n%s", &logs)
 	}
 }
 
@@ -286,7 +316,7 @@ func TestManagerSurfacesQueueErrorsAndLostFinalization(t *testing.T) {
 		"fail error": {
 			claims:     map[string][][]content.Content{"one": {{{ContentID: "one"}}}},
 			failErr:    errors.New("fail failed"),
-			failResult: true,
+			failStatus: StatusFailed,
 		},
 		"fail lost": {
 			claims: map[string][][]content.Content{"one": {{{ContentID: "one"}}}},
@@ -316,7 +346,7 @@ func TestManagerStartStopCancelsActiveTarget(t *testing.T) {
 	started := make(chan struct{}, 1)
 	queue := &fakeQueue{
 		claims:     map[string][][]content.Content{"one": {{{ContentID: "one"}}}},
-		failResult: true,
+		failStatus: StatusFailed,
 	}
 	manager, err := NewManager(
 		Options{Interval: time.Hour, Lease: time.Hour},

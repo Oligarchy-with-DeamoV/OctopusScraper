@@ -582,14 +582,13 @@ func (m *Manager) finish(
 		result.ErrorMessage = &message
 		m.counters.failed++
 		m.observer.Failed(time.Duration(duration * float64(time.Second)))
-		m.logger.Error(
-			"Task failed",
+		attributes := []any{
 			"task_id", task.ID,
 			"scraper_name", task.ScraperName,
 			"error", message,
 			"retry_count", task.RetryCount,
 			"max_retries", task.MaxRetries,
-		)
+		}
 		if task.RetryCount < task.MaxRetries && !m.stopping {
 			retry := task
 			retry.RetryCount++
@@ -601,6 +600,11 @@ func (m *Manager) finish(
 			}
 			retry.Metadata["original_task_id"] = task.ID
 			m.scheduleRetryLocked(retry, delay)
+			m.logger.Warn("Task attempt failed; retry scheduled", attributes...)
+		} else if task.RetryCount < task.MaxRetries {
+			m.logger.Warn("Task attempt failed during shutdown", attributes...)
+		} else {
+			m.logger.Error("Task failed", attributes...)
 		}
 	}
 	m.persistLocked(result)

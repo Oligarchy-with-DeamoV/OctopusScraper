@@ -104,8 +104,8 @@ func (s *memoryStore) Fail(
 	string,
 	string,
 	int,
-) (bool, error) {
-	return true, nil
+) (string, int, error) {
+	return storage.SyncFailed, 1, nil
 }
 func (s *memoryStore) SyncCounts(context.Context) (map[string]int64, error) {
 	return map[string]int64{"pending": 2}, s.syncErr

@@ -1,39 +1,23 @@
 # ==================== 数据源 ====================
 # 通过挂载的 docker.sock 采集容器日志。
-# 注意：Vector v0.54 的 docker_logs source 在 `include_labels` 出现"同一 key、
-# 多个 value"时会把多条 entry 当成 AND 合并，导致一个容器都匹配不上。因此
-# 必须按服务拆成独立 source，每个 source 只用一条 `include_labels`。
-# 多开一个 docker.sock 连接的开销可忽略。
-[sources.rsshub_logs]
-type = "docker_logs"
-docker_host = "unix:///var/run/docker.sock"
-include_labels = ["com.docker.compose.service=rsshub"]
-
 [sources.octopus_logs]
 type = "docker_logs"
 docker_host = "unix:///var/run/docker.sock"
 include_labels = ["com.docker.compose.service=octopus-service"]
 
 # ==================== 转换1：过滤需要告警的事件 ====================
-# 1.1 rsshub：匹配以 error / fatal 级别开头的日志（兼容 ANSI 颜色与大小写）
-# rsshub 在 NODE_ENV=production 下输出的是纯文本 `error: ...`，不带 ANSI；
-# 在开发模式下则可能输出 `\x1b[31merror\x1b[39m: ...`。两种形式都需要命中，
-# 因此把 ANSI 转义部分整体放进可选组，而不是强制要求。
-[transforms.filter_rsshub_errors]
-type = "filter"
-inputs = ["rsshub_logs"]
-condition = "match(string!(.message), r'(?i)^(?:\\x1b\\[[\\d;]*m)*(error|fatal)(?:\\x1b\\[[\\d;]*m)*\\s*:')"
-
-# 1.2 octopus-service：匹配所有 error / critical 级别的日志
-# 覆盖 task_manager 的 `Task failed`、config 重载失败、scraper / processor /
-# Notion / LLM 等任意模块的错误日志。运行时日志固定为 JSON，保留
-# `{"event":"Task failed","level":"error",...}`；正则仍兼容旧纯文本行。
+# 结构化日志只看顶层级别，避免上游响应里的 "[error]" 触发告警。
 [transforms.filter_octopus_errors]
 type = "filter"
 inputs = ["octopus_logs"]
 condition = '''
-  match(string!(.message), r'\[[^\]]{0,32}(?i:error|critical)[^\]]{0,32}\]') ||
-  match(string!(.message), r'"level"\s*:\s*"(?i:error|critical)"')
+  message = string!(.message)
+  record, err = parse_json(message)
+  if err == null {
+    match(string(record.level) ?? "", r'(?i)^(error|critical)$')
+  } else {
+    match(message, r'\[[^\]]{0,32}(?i:error|critical)[^\]]{0,32}\]')
+  }
 '''
 
 # 1.3 octopus-service：配置目录临时网络错误降噪
@@ -53,15 +37,6 @@ inputs = ["filter_octopus_errors"]
 condition = "!(match(string!(.message), r'scan config directory failed') && match(string!(.message), r'(?i)(timeout|timed out|readtimeout|connecttimeout|connect|connection|network|temporary|remoteprotocolerror|rate[_ -]?limit|too_many_requests|429|500|502|503|504|badgateway|serviceunavailable|gatewaytimeout)'))"
 
 # ==================== 转换3：附加告警元数据 ====================
-[transforms.format_rsshub_alert]
-type = "remap"
-inputs = ["filter_rsshub_errors"]
-source = '''
-  .alert_time = now()
-  .hostname = "RSSHub 服务"
-  .error_message = string!(.message)
-'''
-
 [transforms.format_octopus_alert]
 type = "remap"
 inputs = ["filter_octopus_immediate_errors"]
@@ -114,7 +89,6 @@ source = '''
 [transforms.format_feishu]
 type = "remap"
 inputs = [
-  "format_rsshub_alert",
   "format_octopus_alert",
   "format_octopus_config_load_network_alert",
 ]
@@ -123,13 +97,6 @@ source = '''
   ts = to_string(format_timestamp!(.alert_time, format: "%Y-%m-%d %H:%M:%S", timezone: "Asia/Shanghai"))
   # 清理 ANSI 转义码（颜色控制字符）
   error_msg = replace(string!(.error_message), r'\x1b\[\d+(;\d+)*m', "")
-
-  # 按来源选择卡片标题
-  title = if host == "Octopus 服务" {
-    "🚨 Octopus 服务错误告警"
-  } else {
-    "🚨 RSSHub 错误告警"
-  }
 
   card = {
     "msg_type": "interactive",
@@ -140,7 +107,7 @@ source = '''
       "header": {
         "title": {
           "tag": "plain_text",
-          "content": title
+          "content": "🚨 Octopus 服务错误告警"
         },
         "template": "red"
       },
@@ -194,14 +161,13 @@ source = '''
 # ==================== 输出1：调试 — 原始日志打印到控制台 ====================
 [sinks.console]
 type = "console"
-inputs = ["rsshub_logs", "octopus_logs"]
+inputs = ["octopus_logs"]
 encoding.codec = "json"
 
 # ==================== 输出2：调试 — 过滤后的告警事件打印到控制台 ====================
 [sinks.console_alerts]
 type = "console"
 inputs = [
-  "format_rsshub_alert",
   "format_octopus_alert",
   "format_octopus_config_load_network_alert",
 ]

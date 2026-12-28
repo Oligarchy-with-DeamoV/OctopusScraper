@@ -1,6 +1,7 @@
 package task
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -612,9 +613,10 @@ func TestManagerStopCancelsRunningTaskAfterDeadline(t *testing.T) {
 }
 
 func TestManagerRetriesFailedTask(t *testing.T) {
+	var logs bytes.Buffer
 	executor := &fakeExecutor{failures: map[string]int{"retry": 1}}
 	manager, err := NewManager(
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
+		slog.New(slog.NewTextHandler(&logs, nil)),
 		executor,
 		1,
 		10,
@@ -643,8 +645,22 @@ func TestManagerRetriesFailedTask(t *testing.T) {
 		stats.TotalTasks != 2 || stats.SuccessRatePercent != 50 {
 		t.Fatalf("unexpected retry statistics: %#v", stats)
 	}
+	task.ID = "exhaust"
+	executor.mu.Lock()
+	executor.failures["exhaust"] = 1
+	executor.failures["exhaust_retry_1"] = 1
+	executor.mu.Unlock()
+	if _, err := manager.Submit(task); err != nil {
+		t.Fatal(err)
+	}
+	waitForStatus(t, manager, "exhaust_retry_1", StatusFailed)
 	if err := manager.Stop(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Count(logs.String(), "level=ERROR") != 1 ||
+		!strings.Contains(logs.String(), `level=ERROR msg="Task failed" task_id=exhaust_retry_1`) ||
+		strings.Count(logs.String(), "level=WARN") != 2 {
+		t.Fatalf("unexpected retry log levels:\n%s", &logs)
 	}
 }
 
