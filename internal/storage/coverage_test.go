@@ -403,22 +403,22 @@ func TestPostgresStoreOperationFaults(t *testing.T) {
 		}
 		mock.ExpectQuery(`SELECT attempts`).WithArgs("t", "c", "w", SyncProcessing).
 			WillReturnError(errors.New("attempts"))
-		if _, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err == nil {
+		if _, _, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err == nil {
 			t.Fatal("expected attempts error")
 		}
 		mock.ExpectQuery(`SELECT attempts`).WithArgs("t", "c", "w", SyncProcessing).
 			WillReturnRows(pgxmock.NewRows([]string{"attempts"}).AddRow(0))
 		mock.ExpectExec(`UPDATE content_exports`).WithArgs(1, SyncFailed, "e", 60, "t", "c", "w", SyncProcessing, 0).
 			WillReturnError(errors.New("fail"))
-		if _, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err == nil {
+		if _, _, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err == nil {
 			t.Fatal("expected fail error")
 		}
 		mock.ExpectQuery(`SELECT attempts`).WithArgs("t", "c", "w", SyncProcessing).
 			WillReturnRows(pgxmock.NewRows([]string{"attempts"}).AddRow(0))
 		mock.ExpectExec(`UPDATE content_exports`).WithArgs(1, SyncFailed, "e", 60, "t", "c", "w", SyncProcessing, 0).
 			WillReturnResult(pgxmock.NewResult("UPDATE", 0))
-		if ok, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err != nil || ok {
-			t.Fatalf("fail result = %t, %v", ok, err)
+		if status, attempts, err := store.Fail(context.Background(), "t", "c", "w", "e", 1); err != nil || status != "" || attempts != 0 {
+			t.Fatalf("fail result = %q, %d, %v", status, attempts, err)
 		}
 		mock.ExpectQuery(`SELECT export.status`).WillReturnError(errors.New("counts"))
 		if _, err := store.SyncCounts(context.Background()); err == nil {

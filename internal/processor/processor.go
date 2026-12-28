@@ -63,7 +63,7 @@ func (p baseProcessor) logFailure(item content.Content, err error) {
 	if p.logger == nil {
 		return
 	}
-	p.logger.Error(
+	p.logger.Warn(
 		"Content processor failed",
 		"processor", p.name,
 		"content_id", item.ContentID,

@@ -88,7 +88,7 @@ func (s *InstrumentedSyncService) RunOnce(
 				append(attributes, "error", err)...,
 			)
 		case failed > 0 || lost > 0:
-			s.Logger.Error(
+			s.Logger.Warn(
 				"Notion synchronization batch completed with errors",
 				append(attributes, "errors", result["errors"])...,
 			)

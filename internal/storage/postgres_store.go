@@ -1082,7 +1082,7 @@ WHERE target_id = $2
 	return commandTag.RowsAffected() == 1, nil
 }
 
-func (s *PostgresStore) Fail(ctx context.Context, targetID, contentID, workerID, errorMessage string, maxAttempts int) (bool, error) {
+func (s *PostgresStore) Fail(ctx context.Context, targetID, contentID, workerID, errorMessage string, maxAttempts int) (string, int, error) {
 	var attemptsBefore int
 	if err := s.pool.QueryRow(ctx, `
 SELECT attempts
@@ -1093,9 +1093,9 @@ WHERE target_id = $1
   AND status = $4
 `, targetID, contentID, workerID, SyncProcessing).Scan(&attemptsBefore); err != nil {
 		if err == pgx.ErrNoRows {
-			return false, nil
+			return "", 0, nil
 		}
-		return false, fmt.Errorf("load sync attempts: %w", err)
+		return "", 0, fmt.Errorf("load sync attempts: %w", err)
 	}
 	attempts := attemptsBefore + 1
 	status := SyncRetry
@@ -1119,9 +1119,12 @@ WHERE target_id = $5
   AND attempts = $9
 `, attempts, status, errorMessage, int(nextRetryDelay(attempts).Seconds()), targetID, contentID, workerID, SyncProcessing, attemptsBefore)
 	if err != nil {
-		return false, fmt.Errorf("mark sync failed: %w", err)
+		return "", 0, fmt.Errorf("mark sync failed: %w", err)
 	}
-	return commandTag.RowsAffected() == 1, nil
+	if commandTag.RowsAffected() != 1 {
+		return "", 0, nil
+	}
+	return status, attempts, nil
 }
 
 func (s *PostgresStore) SyncCounts(ctx context.Context) (map[string]int64, error) {

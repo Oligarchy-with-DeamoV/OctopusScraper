@@ -167,7 +167,7 @@ func TestInstrumentedFactoriesAndSync(t *testing.T) {
 	}
 	if !strings.Contains(
 		logs.String(),
-		"Notion synchronization batch completed with errors",
+		`level=WARN msg="Notion synchronization batch completed with errors"`,
 	) {
 		t.Fatalf("missing failed batch log: %s", logs.String())
 	}

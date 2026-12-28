@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -31,10 +32,12 @@ type Queue interface {
 	Claim(context.Context, string, string, int, time.Duration, int) ([]content.Content, error)
 	Renew(context.Context, string, string, string, time.Duration) (bool, error)
 	Complete(context.Context, string, string, string) (bool, error)
-	Fail(context.Context, string, string, string, string, int) (bool, error)
+	// Fail returns the persisted status and attempt count, or an empty status for a lost claim.
+	Fail(context.Context, string, string, string, string, int) (string, int, error)
 }
 
 type Options struct {
+	Logger      *slog.Logger
 	BatchSize   int
 	Interval    time.Duration
 	Lease       time.Duration
@@ -88,6 +91,9 @@ func NewManager(options Options, queue Queue, targets ...Target) (*Manager, erro
 	}
 	if options.MaxAttempts <= 0 {
 		options.MaxAttempts = 1
+	}
+	if options.Logger == nil {
+		options.Logger = slog.Default()
 	}
 	manager := &Manager{
 		options: options,
@@ -365,7 +371,7 @@ func (w *targetWorker) runBatch(ctx context.Context) (TargetStats, error) {
 			}
 
 			updateCtx, cancelUpdate := claimUpdateContext(ctx)
-			marked, err := w.queue.Fail(updateCtx, w.id, current.ContentID, claimID, deliverErr.Error(), w.options.MaxAttempts)
+			status, attempts, err := w.queue.Fail(updateCtx, w.id, current.ContentID, claimID, deliverErr.Error(), w.options.MaxAttempts)
 			cancelUpdate()
 			if err != nil {
 				stats.Errors = append(stats.Errors, SyncError{
@@ -377,9 +383,13 @@ func (w *targetWorker) runBatch(ctx context.Context) (TargetStats, error) {
 				batchErrors = append(batchErrors, err)
 				return
 			}
-			if !marked {
+			if status == "" {
 				stats.LostClaimCount++
 				return
+			}
+			if status == StatusFailed {
+				w.options.Logger.Error("Export delivery failed", "exporter_id", w.id, "content_id", current.ContentID,
+					"attempts", attempts, "max_attempts", w.options.MaxAttempts, "error", deliverErr)
 			}
 			stats.FailedCount++
 			stats.Errors = append(stats.Errors, SyncError{
