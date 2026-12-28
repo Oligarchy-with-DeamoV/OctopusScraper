@@ -102,6 +102,6 @@ type CanonicalStore interface {
 	Claim(context.Context, string, string, int, time.Duration, int) ([]content.Content, error)
 	Renew(context.Context, string, string, string, time.Duration) (bool, error)
 	Complete(context.Context, string, string, string) (bool, error)
-	Fail(context.Context, string, string, string, string, int) (bool, error)
+	Fail(context.Context, string, string, string, string, int) (string, int, error)
 	SyncCounts(context.Context) (map[string]int64, error)
 }

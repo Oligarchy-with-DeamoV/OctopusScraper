@@ -1150,12 +1150,15 @@ func TestPostgresStoreMarkSyncFailedAndCounts(t *testing.T) {
 	store := newPostgresStoreWithPool(mock)
 	mock.ExpectQuery(`SELECT attempts`).WithArgs("notion", "one", "worker-1", SyncProcessing).WillReturnRows(pgxmock.NewRows([]string{"attempts"}).AddRow(0))
 	mock.ExpectExec(`UPDATE content_exports`).WithArgs(1, SyncRetry, "temporary", 60, "notion", "one", "worker-1", SyncProcessing, 0).WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-	updated, err := store.Fail(context.Background(), "notion", "one", "worker-1", "temporary", 3)
-	if err != nil {
-		t.Fatalf("Fail() error = %v", err)
+	status, attempts, err := store.Fail(context.Background(), "notion", "one", "worker-1", "temporary", 3)
+	if err != nil || status != SyncRetry || attempts != 1 {
+		t.Fatalf("Fail() = %q, %d, %v", status, attempts, err)
 	}
-	if !updated {
-		t.Fatalf("Fail() = false")
+	mock.ExpectQuery(`SELECT attempts`).WithArgs("notion", "one", "worker-1", SyncProcessing).WillReturnRows(pgxmock.NewRows([]string{"attempts"}).AddRow(2))
+	mock.ExpectExec(`UPDATE content_exports`).WithArgs(3, SyncFailed, "temporary", 240, "notion", "one", "worker-1", SyncProcessing, 2).WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	status, attempts, err = store.Fail(context.Background(), "notion", "one", "worker-1", "temporary", 3)
+	if err != nil || status != SyncFailed || attempts != 3 {
+		t.Fatalf("final Fail() = %q, %d, %v", status, attempts, err)
 	}
 	countRows := pgxmock.NewRows([]string{"status", "count"}).AddRow(SyncRetry, int64(2)).AddRow(SyncSynced, int64(1))
 	mock.ExpectQuery(`SELECT export.status, COUNT\(export.content_id\)`).WillReturnRows(countRows)
@@ -1201,7 +1204,7 @@ func TestPostgresStoreClaimLifecycle(t *testing.T) {
 	mock.ExpectQuery(`SELECT attempts`).
 		WithArgs("notion", "missing", "worker-1", SyncProcessing).
 		WillReturnRows(pgxmock.NewRows([]string{"attempts"}))
-	marked, err = store.Fail(
+	status, attempts, err := store.Fail(
 		context.Background(),
 		"notion",
 		"missing",
@@ -1209,8 +1212,8 @@ func TestPostgresStoreClaimLifecycle(t *testing.T) {
 		"failed",
 		3,
 	)
-	if err != nil || marked {
-		t.Fatalf("unexpected missing claim result: %t, %v", marked, err)
+	if err != nil || status != "" || attempts != 0 {
+		t.Fatalf("unexpected missing claim result: %q, %d, %v", status, attempts, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

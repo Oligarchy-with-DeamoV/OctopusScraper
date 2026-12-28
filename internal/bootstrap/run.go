@@ -344,6 +344,7 @@ func buildSyncService(
 		return nil, fmt.Errorf("reconcile Notion exporter target: %w", err)
 	}
 	service, err := exporter.NewManager(exporter.Options{
+		Logger:      logger,
 		BatchSize:   serviceConfig.Notion.BatchSize,
 		Interval:    serviceConfig.Notion.Interval,
 		Lease:       serviceConfig.Notion.Lease,

@@ -74,12 +74,10 @@ database ID 或错误文本。
 
 ## Vector 告警
 
-Compose 中的 `vector-alert` 读取 Docker 容器日志，并通过
-`FEISHU_WEBHOOK_URL` 发送飞书告警。当前过滤器关注：
-
-- RSSHub 的 error 日志。
-- OctopusScraper 的 `"Task failed"` error 或 critical 事件。
-- logger 初始化前的 fatal error。
+Compose 中的 `vector-alert` 只采集 `octopus-service`，通过 `FEISHU_WEBHOOK_URL`
+发送 error 和 critical 告警，包括 logger 初始化前的 fatal error。爬取重试耗尽时
+记录 `Task failed`；Notion 导出记录写为 `failed` 后才记录 `Export delivery failed`，
+包含内容 ID 和尝试次数。中间失败保留为警告。RSSHub 日志可用 `docker compose logs rsshub` 查看。
 
 修改 `vector.toml` 后应运行 Vector 配置校验。
 
