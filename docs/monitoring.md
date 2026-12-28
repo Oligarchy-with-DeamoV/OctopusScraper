@@ -9,7 +9,12 @@ The Docker Compose stack exposes the endpoint but does not bundle a Prometheus
 server. Configure an external Prometheus instance to scrape
 `octopus-service:<SERVICE_PORT>/metrics` (`8000` by default). Vector continues
 to deliver Feishu alerts from container error logs, including fatal startup
-errors emitted before the normal logger is initialized.
+errors emitted before the normal logger is initialized. Vector collects only
+`octopus-service`. Scrape attempts scheduled for retry and Notion delivery
+batches with item failures are warnings. A scrape that exhausts its retry
+budget emits `Task failed`; a Notion export that reaches `failed` in
+PostgreSQL emits `Export delivery failed` with the content ID and attempt
+count. RSSHub logs remain available via `docker compose logs rsshub`.
 
 Runtime logs are JSON-only and use `event` for the message field, so the
 existing Vector filter continues to match `{"event":"Task failed","level":"error"}`

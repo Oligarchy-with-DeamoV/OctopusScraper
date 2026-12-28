@@ -47,8 +47,8 @@ func (bootstrapStore) Renew(context.Context, string, string, string, time.Durati
 func (bootstrapStore) Complete(context.Context, string, string, string) (bool, error) {
 	return true, nil
 }
-func (bootstrapStore) Fail(context.Context, string, string, string, string, int) (bool, error) {
-	return true, nil
+func (bootstrapStore) Fail(context.Context, string, string, string, string, int) (string, int, error) {
+	return storage.SyncFailed, 1, nil
 }
 func (bootstrapStore) SyncCounts(context.Context) (map[string]int64, error) {
 	return map[string]int64{}, nil
