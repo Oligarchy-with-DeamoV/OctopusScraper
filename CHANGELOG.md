@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
+### Added
+- Added optional Xueqiu login cookie settings for RSSHub.
+
+### Changed
+- Updated the RSSHub `info-channel` image to `1.0.4` and lowered the default Xueqiu request rate.
+- Upgrade canonical storage to schema version 3 with stable scraper provenance, destination-specific export state, normalized timestamps, JSONB constraints, indexed task history, and a 95% CI coverage floor.
+
+### Fixed
+- Stopped forwarding RSSHub logs to Feishu and reserved scrape and delivery error alerts for exhausted retries.
+
+### Security
+- Updated the Go standard library and networking dependencies to fix known vulnerabilities.
+
 ## [0.3.1] - 2026-08-19
 
 ### Fixed
