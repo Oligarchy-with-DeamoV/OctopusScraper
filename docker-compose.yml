@@ -216,7 +216,7 @@ services:
       - octopus-network
 
   # Vector 日志监控服务：
-  #   只采集 octopus-service；RSSHub 请求失败由 OC 在爬取重试耗尽后告警。
+  #   采集 octopus-service 和 portfolio-monitor；RSSHub 请求失败由 OC 在爬取重试耗尽后告警。
   vector-alert:
     image: timberio/vector:latest-alpine
     container_name: vector-alert

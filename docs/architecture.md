@@ -211,7 +211,7 @@ Bearer token、查询 timeout、并发上限、keyset pagination 和正文分段
 | `scheduler` | 通过 cron 调用 trigger |
 | `rsshub` | 提供 RSSHub 路由 |
 | `redis` | RSSHub 缓存 |
-| `vector-alert` | 收集容器错误日志并发送飞书告警 |
+| `vector-alert` | 收集 octopus-service 和 portfolio-monitor 的错误日志并发送飞书告警 |
 
 PostgreSQL 由 Compose 外部提供。Browserless 也是可选的远程服务。
 

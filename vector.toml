@@ -5,6 +5,11 @@ type = "docker_logs"
 docker_host = "unix:///var/run/docker.sock"
 include_labels = ["com.docker.compose.service=octopus-service"]
 
+[sources.pm_logs]
+type = "docker_logs"
+docker_host = "unix:///var/run/docker.sock"
+include_labels = ["com.docker.compose.service=portfolio-monitor"]
+
 # ==================== 转换1：过滤需要告警的事件 ====================
 # 结构化日志只看顶层级别，避免上游响应里的 "[error]" 触发告警。
 [transforms.filter_octopus_errors]
@@ -43,6 +48,7 @@ inputs = ["filter_octopus_immediate_errors"]
 source = '''
   .alert_time = now()
   .hostname = "Octopus 服务"
+  .card_title = "🚨 Octopus 服务错误告警"
   .error_message = string!(.message)
 '''
 
@@ -78,11 +84,35 @@ inputs = ["filter_octopus_config_load_network_alerts"]
 source = '''
   .alert_time = now()
   .hostname = "Octopus 服务"
+  .card_title = "🚨 Octopus 服务错误告警"
   count = int!(.config_noise_count)
   sample = string!(.error_message)
   .error_message = "配置加载网络异常在过去 30 分钟内发生 " + to_string(count) + " 次；持续异常会在后续窗口继续推送。示例：" + sample
   del(.config_noise_key)
   del(.config_noise_count)
+'''
+
+[transforms.filter_pm_errors]
+type = "filter"
+inputs = ["pm_logs"]
+condition = '''
+  message = string!(.message)
+  record, err = parse_json(message)
+  if err == null {
+    match(string(record.level) ?? "", r'(?i)^(error|critical)$')
+  } else {
+    match(message, r'\[[^\]]{0,32}(?i:error|critical)[^\]]{0,32}\]')
+  }
+'''
+
+[transforms.format_pm_alert]
+type = "remap"
+inputs = ["filter_pm_errors"]
+source = '''
+  .alert_time = now()
+  .hostname = "PM 服务"
+  .card_title = "🚨 PM 服务错误告警"
+  .error_message = string!(.message)
 '''
 
 # ==================== 转换4：渲染为飞书卡片 ====================
@@ -91,9 +121,11 @@ type = "remap"
 inputs = [
   "format_octopus_alert",
   "format_octopus_config_load_network_alert",
+  "format_pm_alert",
 ]
 source = '''
   host = string!(.hostname)
+  title = string!(.card_title)
   ts = to_string(format_timestamp!(.alert_time, format: "%Y-%m-%d %H:%M:%S", timezone: "Asia/Shanghai"))
   # 清理 ANSI 转义码（颜色控制字符）
   error_msg = replace(string!(.error_message), r'\x1b\[\d+(;\d+)*m', "")
@@ -107,7 +139,7 @@ source = '''
       "header": {
         "title": {
           "tag": "plain_text",
-          "content": "🚨 Octopus 服务错误告警"
+          "content": title
         },
         "template": "red"
       },
@@ -155,6 +187,7 @@ source = '''
   .message = encode_json(card)
   del(.alert_time)
   del(.hostname)
+  del(.card_title)
   del(.error_message)
 '''
 
@@ -170,6 +203,7 @@ type = "console"
 inputs = [
   "format_octopus_alert",
   "format_octopus_config_load_network_alert",
+  "format_pm_alert",
 ]
 encoding.codec = "json"
 
